@@ -1,0 +1,8 @@
+# Secrets: never upload
+.env
+
+# Installed packages: rebuilt with npm install
+node_modules/
+
+# Prisma's generated code: rebuilt with npx prisma generate
+generated/

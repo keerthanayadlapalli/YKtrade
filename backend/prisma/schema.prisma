@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrderSide {
+  buy
+  sell
+}
+
+model Market {
+  symbol      String  @id
+  name        String
+  maxLeverage Int
+  orders      Order[]
+}
+
+model Order {
+  id           String    @id @default(uuid())
+  marketSymbol String
+  side         OrderSide
+  qty          Float
+  createdAt    DateTime  @default(now())
+
+  market Market @relation(fields: [marketSymbol], references: [symbol])
+}
