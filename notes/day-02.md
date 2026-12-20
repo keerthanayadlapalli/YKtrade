@@ -53,5 +53,21 @@ npx prisma generate                            # schema change → TypeScript co
 node src/seed.ts                               # add starting data
 ```
 
+## Git and GitHub
+- **Git** saves snapshots (**commits**) on my laptop, in `YKtrade/.git`. **GitHub** keeps a copy online.
+- **Commit ≠ push.** Commit saves on the laptop only. Push uploads to GitHub. Need both.
+- **`.gitignore`** lists files never to save: `.env` (secrets), `node_modules/`, `generated/` (rebuildable).
+- **`git init` goes in the top folder** (`YKtrade`). In `backend` it missed `.gitignore` and showed 11,000+ files.
+- **`origin`** = nickname for the GitHub address. **Branch** = a line of commits. Mine is `main`.
+- `git status` saying "ahead of 'origin/main'" means I forgot to push.
+- Repository: https://github.com/keerthanayadlapalli/YKtrade
+
+```bash
+git status                       # what changed, and is anything unpushed?
+git add .                        # choose everything for the snapshot
+git commit -m "what changed"     # save the snapshot on the laptop
+git push                         # upload to GitHub
+```
+
 ## One line
 The server no longer keeps data in memory: it sends it to PostgreSQL through Prisma, so nothing is lost on restart.

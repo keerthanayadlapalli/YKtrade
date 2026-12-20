@@ -11,7 +11,13 @@ enum OrderSide {
   buy
   sell
 }
-
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  orders       Order[]
+}
 model Market {
   symbol      String  @id
   name        String
@@ -21,10 +27,15 @@ model Market {
 
 model Order {
   id           String    @id @default(uuid())
+  userId       String
   marketSymbol String
   side         OrderSide
   qty          Float
   createdAt    DateTime  @default(now())
-
+  user User    @relation(fields: [userId],references:[id])
   market Market @relation(fields: [marketSymbol], references: [symbol])
+}
+model RevokedToken {
+  tokenId   String   @id
+  expiresAt DateTime
 }

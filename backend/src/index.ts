@@ -1,6 +1,7 @@
 import express from "express";
 import { prisma } from "./db.ts";
-
+import bcrypt from "bcrypt";
+import { createToken, requireAuth } from "./auth.ts";
 const app = express();
 const PORT = 3000;
 
@@ -28,7 +29,53 @@ app.get("/markets/:symbol", async (req, res) => {
 
   res.json(market);
 });
-app.post("/orders", async (req, res) => {
+app.post("/auth/signup", async(req,res)=>{
+  const {username,password} = req.body ?? {};
+
+  if(typeof username !== "string" || username.length < 3){
+    res.status(400).json({error:"username must be atleast 3 characters"});
+    return;
+  }
+  if(typeof password !== "string" || password.length <8){
+    res.status(400).json({error:"password must be at least 8 characters"});
+    return;
+  }
+
+  const existing = await prisma.user.findUnique({where: {username}});
+  if(existing){
+    res.status(409).json({error:"Username already taken"});
+    return;
+  }
+  const passwordHash = await bcrypt.hash(password,10);
+  const user = await prisma.user.create({
+    data: {username,passwordHash},
+  });
+  res.status(201).json({id:user.id,username: user.username});
+})
+app.post("/auth/login", async(req,res)=>{
+  const {username,password} = req.body ??{};
+  if(typeof username !== "string" || typeof password !== "string"){
+    res.status(400).json({error: "username and password are required"});
+    return;
+  }
+
+  const user = await prisma.user.findUnique({where:{username}});
+  if(!user || !(await bcrypt.compare(password,user.passwordHash))){
+    res.status(401).json({error: "Invalid username or password"});
+    return;
+  }
+  res.json({token: createToken(user.id)});
+})
+app.post("/auth/logout", requireAuth, async (req, res) => {
+  await prisma.revokedToken.create({
+    data: {
+      tokenId: res.locals.tokenId,
+      expiresAt: res.locals.tokenExpiresAt,
+    },
+  });
+  res.json({ message: "Logged out" });
+});
+app.post("/orders",requireAuth, async (req, res) => {
   const { market, side, qty } = req.body ?? {};
 
   if (typeof market !== "string") {
@@ -50,13 +97,14 @@ app.post("/orders", async (req, res) => {
   }
 
   const order = await prisma.order.create({
-    data: { marketSymbol: market, side, qty },
+    data: { userId: res.locals.userId, marketSymbol: market, side, qty },
   });
   res.status(201).json(order);
 });
 
-app.get("/orders", async (req, res) => {
+app.get("/orders",requireAuth, async (req, res) => {
   const orders = await prisma.order.findMany({
+    where: { userId: res.locals.userId },
     orderBy: { createdAt: "desc" },
   });
   res.json(orders);
