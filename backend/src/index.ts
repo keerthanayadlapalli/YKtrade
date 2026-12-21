@@ -29,39 +29,49 @@ app.get("/markets/:symbol", async (req, res) => {
 
   res.json(market);
 });
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 app.post("/auth/signup", async(req,res)=>{
-  const {username,password} = req.body ?? {};
+  const {username,email,password} = req.body ?? {};
 
   if(typeof username !== "string" || username.length < 3){
     res.status(400).json({error:"username must be atleast 3 characters"});
+    return;
+  }
+  if(typeof email !== "string" || !EMAIL_PATTERN.test(email)){
+    res.status(400).json({error:"Invalid email address"});
     return;
   }
   if(typeof password !== "string" || password.length <8){
     res.status(400).json({error:"password must be at least 8 characters"});
     return;
   }
+  const cleanEmail = email.trim().toLowerCase();
 
-  const existing = await prisma.user.findUnique({where: {username}});
+  const existing = await prisma.user.findFirst({
+    where: {OR:[{username}, {email: cleanEmail}]}});
   if(existing){
-    res.status(409).json({error:"Username already taken"});
+    res.status(409).json({error:"Username or email already taken"});
     return;
   }
   const passwordHash = await bcrypt.hash(password,10);
   const user = await prisma.user.create({
-    data: {username,passwordHash},
+    data: {username,email: cleanEmail,passwordHash},
   });
-  res.status(201).json({id:user.id,username: user.username});
+  res.status(201).json({id:user.id,username: user.username, email:user.email});
 })
 app.post("/auth/login", async(req,res)=>{
-  const {username,password} = req.body ??{};
-  if(typeof username !== "string" || typeof password !== "string"){
-    res.status(400).json({error: "username and password are required"});
+  const {login,password} = req.body ??{};
+  if(typeof login !== "string" || typeof password !== "string"){
+    res.status(400).json({error: "login and password are required"});
     return;
   }
 
-  const user = await prisma.user.findUnique({where:{username}});
+  const user = await prisma.user.findFirst({
+    where:{OR:[{username: login}, {email: login.trim().toLowerCase()}]}}
+  );
   if(!user || !(await bcrypt.compare(password,user.passwordHash))){
-    res.status(401).json({error: "Invalid username or password"});
+    res.status(401).json({error: "Invalid login or password"});
     return;
   }
   res.json({token: createToken(user.id)});
