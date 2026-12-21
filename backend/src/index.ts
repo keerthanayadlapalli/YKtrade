@@ -2,8 +2,9 @@ import express from "express";
 import { prisma } from "./db.ts";
 import bcrypt from "bcrypt";
 import { createToken, requireAuth } from "./auth.ts";
-import { randomBytes } from "node:crypto";
+import { randomBytes ,randomInt } from "node:crypto";
 import { sendVerificationEmail } from "./mailer.ts";
+import { sendSms } from "./sms.ts";
 const app = express();
 const PORT = 3000;
 
@@ -71,6 +72,76 @@ app.post("/auth/signup", async(req,res)=>{
   await sendVerificationEmail(cleanEmail, `${process.env.APP_URL}/auth/verify-email?token=${token}`);
   res.status(201).json({id:user.id,username: user.username, email:user.email});
 })
+const PHONE_PATTERN = /^\+[1-9]\d{7,14}$/;
+
+app.post("/auth/otp/request", async (req, res) => {
+  const { phone } = req.body ?? {};
+
+  if (typeof phone !== "string" || !PHONE_PATTERN.test(phone)) {
+    res.status(400).json({ error: "phone must look like +919876543210" });
+    return;
+  }
+
+  const recent = await prisma.otpCode.findFirst({
+    where: { phone, createdAt: { gt: new Date(Date.now() - 60 * 1000) } },
+  });
+  if (recent) {
+    res.status(429).json({ error: "Please wait a minute before asking for a new code" });
+    return;
+  }
+
+  const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+  await prisma.otpCode.create({
+    data: {
+      phone,
+      codeHash: await bcrypt.hash(code, 10),
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    },
+  });
+  sendSms(phone, `Your YKtrade code is ${code}. It expires in 5 minutes.`);
+
+  res.json({ message: "Code sent" });
+});
+app.post("/auth/otp/verify", async (req, res) => {
+  const { phone, code } = req.body ?? {};
+
+  if (typeof phone !== "string" || typeof code !== "string") {
+    res.status(400).json({ error: "phone and code are required" });
+    return;
+  }
+
+  const otp = await prisma.otpCode.findFirst({
+    where: { phone },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!otp || otp.expiresAt < new Date()) {
+    res.status(400).json({ error: "Code is invalid or expired. Ask for a new one" });
+    return;
+  }
+
+  const claimed = await prisma.otpCode.updateMany({
+    where: { id: otp.id, attempts: { lt: 5 } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (claimed.count === 0) {
+    res.status(400).json({ error: "Too many wrong attempts. Ask for a new code" });
+    return;
+  }
+
+  if (!(await bcrypt.compare(code, otp.codeHash))) {
+    res.status(400).json({ error: "Wrong code" });
+    return;
+  }
+
+  await prisma.otpCode.deleteMany({ where: { phone } });
+
+  let user = await prisma.user.findUnique({ where: { phone } });
+  if (!user) {
+    user = await prisma.user.create({ data: { phone } });
+  }
+
+  res.json({ token: createToken(user.id) });
+});
 app.post("/auth/login", async(req,res)=>{
   const {login,password} = req.body ??{};
   if(typeof login !== "string" || typeof password !== "string"){
@@ -81,7 +152,7 @@ app.post("/auth/login", async(req,res)=>{
   const user = await prisma.user.findFirst({
     where:{OR:[{username: login}, {email: login.trim().toLowerCase()}]}}
   );
-  if(!user || !(await bcrypt.compare(password,user.passwordHash))){
+  if(!user || !user.passwordHash || !(await bcrypt.compare(password,user.passwordHash))){
     res.status(401).json({error: "Invalid login or password"});
     return;
   }
