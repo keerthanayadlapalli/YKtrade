@@ -2,6 +2,8 @@ import express from "express";
 import { prisma } from "./db.ts";
 import bcrypt from "bcrypt";
 import { createToken, requireAuth } from "./auth.ts";
+import { randomBytes } from "node:crypto";
+import { sendVerificationEmail } from "./mailer.ts";
 const app = express();
 const PORT = 3000;
 
@@ -58,6 +60,15 @@ app.post("/auth/signup", async(req,res)=>{
   const user = await prisma.user.create({
     data: {username,email: cleanEmail,passwordHash},
   });
+    const token = randomBytes(32).toString("hex");
+  await prisma.emailVerification.create({
+    data: {
+      token,
+      userId: user.id,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    },
+  });
+  await sendVerificationEmail(cleanEmail, `${process.env.APP_URL}/auth/verify-email?token=${token}`);
   res.status(201).json({id:user.id,username: user.username, email:user.email});
 })
 app.post("/auth/login", async(req,res)=>{
@@ -119,6 +130,29 @@ app.get("/orders",requireAuth, async (req, res) => {
   });
   res.json(orders);
 });
+app.get("/auth/verify-email", async (req, res) => {
+  const { token } = req.query;
+
+  if (typeof token !== "string") {
+    res.status(400).json({ error: "token is required" });
+    return;
+  }
+
+  const record = await prisma.emailVerification.findUnique({ where: { token } });
+  if (!record || record.expiresAt < new Date()) {
+    res.status(400).json({ error: "This link is invalid or has expired" });
+    return;
+  }
+
+  await prisma.user.update({
+    where: { id: record.userId },
+    data: { emailVerified: true },
+  });
+  await prisma.emailVerification.delete({ where: { token } });
+
+  res.json({ message: "Email verified" });
+});
+
 app.listen(PORT, () => {
   console.log(`API running at http://localhost:${PORT}`);
 });

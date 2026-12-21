@@ -19,6 +19,7 @@ model User {
   passwordHash String
   createdAt    DateTime @default(now())
   orders       Order[]
+    emailVerifications EmailVerification[]
 }
 model Market {
   symbol      String  @id
@@ -40,4 +41,11 @@ model Order {
 model RevokedToken {
   tokenId   String   @id
   expiresAt DateTime
+}
+model EmailVerification {
+  token     String   @id
+  userId    String
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id])
 }
