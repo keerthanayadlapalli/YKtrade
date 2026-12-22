@@ -21,6 +21,7 @@ model User {
   createdAt    DateTime @default(now())
   orders       Order[]
     emailVerifications EmailVerification[]
+    oauthAccounts      OAuthAccount[]
 }
 model Market {
   symbol      String  @id
@@ -59,4 +60,15 @@ model OtpCode {
   createdAt DateTime @default(now())
 
   @@index([phone])
+}
+model OAuthAccount {
+  id             String   @id @default(uuid())
+  provider       String
+  providerUserId String
+  userId         String
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([provider, providerUserId])
 }

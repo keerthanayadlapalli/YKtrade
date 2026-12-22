@@ -5,10 +5,13 @@ import { createToken, requireAuth } from "./auth.ts";
 import { randomBytes ,randomInt } from "node:crypto";
 import { sendVerificationEmail } from "./mailer.ts";
 import { sendSms } from "./sms.ts";
+import cookieParser from "cookie-parser";
+import { githubLoginUrl,exchangeCodeForToken, getGithubUser } from "./github.ts";
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
+app.use(cookieParser());
 
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
@@ -141,6 +144,53 @@ app.post("/auth/otp/verify", async (req, res) => {
   }
 
   res.json({ token: createToken(user.id) });
+});
+app.get("/auth/github", (req, res) => {
+  const state = randomBytes(16).toString("hex");
+  res.cookie("oauth_state", state, { httpOnly: true, maxAge: 10 * 60 * 1000, sameSite: "lax" });
+  res.redirect(githubLoginUrl(state));
+});
+app.get("/auth/github/callback", async (req, res) => {
+  const { code, state } = req.query;
+  if (typeof code !== "string" || typeof state !== "string" || state !== req.cookies.oauth_state) {
+    res.status(400).json({ error: "Invalid login attempt. Please try again" });
+    return;
+  }
+  res.clearCookie("oauth_state");
+
+  const accessToken = await exchangeCodeForToken(code);
+  if (!accessToken) {
+    res.status(400).json({ error: "GitHub login failed. Please try again" });
+    return;
+  }
+  const github = await getGithubUser(accessToken);
+
+  const account = await prisma.oAuthAccount.findUnique({
+    where: { provider_providerUserId: { provider: "github", providerUserId: github.id } },
+  });
+
+  let userId: string;
+  if (account) {
+    userId = account.userId;
+  } else {
+    const sameEmail = github.email
+      ? await prisma.user.findUnique({ where: { email: github.email } })
+      : null;
+
+    if (sameEmail && sameEmail.emailVerified) {
+      userId = sameEmail.id;
+    } else {
+      const user = await prisma.user.create({
+        data: sameEmail ? {} : { email: github.email, emailVerified: github.email !== null },
+      });
+      userId = user.id;
+    }
+    await prisma.oAuthAccount.create({
+      data: { provider: "github", providerUserId: github.id, userId },
+    });
+  }
+
+  res.json({ token: createToken(userId) });
 });
 app.post("/auth/login", async(req,res)=>{
   const {login,password} = req.body ??{};
