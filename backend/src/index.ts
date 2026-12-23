@@ -214,7 +214,7 @@ app.get("/auth/github/callback", async (req, res) => {
     });
   }
 
-  res.json({ token: createToken(userId) });
+  res.redirect(`${process.env.FRONTEND_URL}/#token=${createToken(userId)}`);
 });
 app.get("/auth/google", (req, res) => {
   const state = randomBytes(16).toString("hex");
@@ -240,7 +240,7 @@ app.get("/auth/google/callback", async (req, res) => {
   }
 
   const userId = await findOrCreateOAuthUser("google", google.id, google.email);
-  res.json({ token: createToken(userId) });
+  res.redirect(`${process.env.FRONTEND_URL}/#token=${createToken(userId)}`);
 });
 app.post("/auth/login", async(req,res)=>{
   const {login,password} = req.body ??{};

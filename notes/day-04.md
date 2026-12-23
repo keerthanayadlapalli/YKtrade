@@ -135,3 +135,53 @@ Real exchanges → email + password + OTP = **2FA**
 - Cookie `httpOnly` (JS can't read) · 10-min expiry · `sameSite: "lax"` (sent on GitHub's redirect back)
 - Test in the **browser**, not Postman → it follows redirects and keeps cookies
 - Database "can't reach localhost:5432" → Docker restarted → `docker compose up -d` from `YKtrade`
+
+## Part D: Google login (OpenID Connect)
+
+**Idea:** same OAuth flow as GitHub + **OpenID Connect** → Google also sends an **ID token** (a JWT signed by Google) that says who the user is
+
+**Setup:** Google Cloud Console → project → Google Auth Platform → add yourself as **test user** → create **Web application** client → `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` in `.env`
+
+**Routes**
+| Route | Does |
+|---|---|
+| `GET /auth/google` | Sends user to Google |
+| `GET /auth/google/callback` | Google sends user back → we log them in |
+
+**GitHub vs Google**
+| | GitHub | Google |
+|---|---|---|
+| Who the user is | 2 extra requests (`/user`, `/user/emails`) | Inside the ID token |
+| User id | `id` | `sub` |
+| Scope | `read:user user:email` | `openid email` |
+| Extra params | none | `response_type: "code"`, `grant_type: "authorization_code"` |
+
+**Login flow**
+1. **Make a state** → cookie, redirect to Google
+2. **User picks account** → Google returns `code` + `state`
+3. **Check state** → same as GitHub
+4. **Swap code + secret** → access token + **ID token**
+5. **Read the ID token** (`jwt.decode`) → `sub`, `email`, `email_verified`
+6. **Find or create** the user → `findOrCreateOAuthUser`
+7. **Reply with our JWT**
+
+**Shared linking:** `findOrCreateOAuthUser(provider, providerUserId, email)` → one copy of the rules for GitHub and Google. Change once, both follow
+
+**Why**
+- `jwt.decode` only reads, `jwt.verify` checks the signature
+- Decode is acceptable here → token came straight from Google to our server
+- Same verified email on GitHub and Google → linked → one user, two login buttons
+- `.env` value wrong → `invalid_client`. Changed `.env` → restart server
+
+## Comparing the four
+
+| Method | User needs | We store | Weak spot |
+|---|---|---|---|
+| Email + password | Password + inbox | Password hash | Weak or reused passwords |
+| Mobile + OTP | Phone | Code hash (5 min) | SMS cost, SIM swap |
+| GitHub | GitHub account | GitHub id | Depends on GitHub |
+| Google | Google account | Google id (`sub`) | Depends on Google |
+
+All four end the same way → **our JWT** → `requireAuth` works for every user
+
+**Problem left:** Google ID token is only decoded → verify signature, issuer, audience and expiry with `google-auth-library`
