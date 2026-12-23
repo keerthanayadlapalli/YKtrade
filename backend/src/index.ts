@@ -7,6 +7,7 @@ import { sendVerificationEmail } from "./mailer.ts";
 import { sendSms } from "./sms.ts";
 import cookieParser from "cookie-parser";
 import { githubLoginUrl,exchangeCodeForToken, getGithubUser } from "./github.ts";
+import { googleLoginUrl,getGoogleUser } from "./google.ts";
 const app = express();
 const PORT = 3000;
 
@@ -145,9 +146,32 @@ app.post("/auth/otp/verify", async (req, res) => {
 
   res.json({ token: createToken(user.id) });
 });
+async function findOrCreateOAuthUser(provider: string, providerUserId: string, email: string | null) {
+  const account = await prisma.oAuthAccount.findUnique({
+    where: { provider_providerUserId: { provider, providerUserId } },
+  });
+  if (account) return account.userId;
+
+  const sameEmail = email ? await prisma.user.findUnique({ where: { email } }) : null;
+  let userId: string;
+  if (sameEmail && sameEmail.emailVerified) {
+    userId = sameEmail.id;
+  } else {
+    const user = await prisma.user.create({
+      data: sameEmail ? {} : { email, emailVerified: email !== null },
+    });
+    userId = user.id;
+  }
+  await prisma.oAuthAccount.create({ data: { provider, providerUserId, userId } });
+  return userId;
+}
 app.get("/auth/github", (req, res) => {
   const state = randomBytes(16).toString("hex");
-  res.cookie("oauth_state", state, { httpOnly: true, maxAge: 10 * 60 * 1000, sameSite: "lax" });
+  res.cookie("oauth_state", state,
+     { httpOnly: true, 
+      maxAge: 10 * 60 * 1000, 
+      sameSite: "lax" 
+    });
   res.redirect(githubLoginUrl(state));
 });
 app.get("/auth/github/callback", async (req, res) => {
@@ -190,6 +214,32 @@ app.get("/auth/github/callback", async (req, res) => {
     });
   }
 
+  res.json({ token: createToken(userId) });
+});
+app.get("/auth/google", (req, res) => {
+  const state = randomBytes(16).toString("hex");
+  res.cookie("oauth_state", state,
+     { httpOnly: true, 
+      maxAge: 10 * 60 * 1000, 
+      sameSite: "lax" 
+    });
+  res.redirect(googleLoginUrl(state));
+});
+app.get("/auth/google/callback", async (req, res) => {
+  const { code, state } = req.query;
+  if (typeof code !== "string" || typeof state !== "string" || state !== req.cookies.oauth_state) {
+    res.status(400).json({ error: "Invalid login attempt. Please try again" });
+    return;
+  }
+  res.clearCookie("oauth_state");
+
+  const google = await getGoogleUser(code);
+  if (!google) {
+    res.status(400).json({ error: "Google login failed. Please try again" });
+    return;
+  }
+
+  const userId = await findOrCreateOAuthUser("google", google.id, google.email);
   res.json({ token: createToken(userId) });
 });
 app.post("/auth/login", async(req,res)=>{

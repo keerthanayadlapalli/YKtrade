@@ -20,8 +20,8 @@ model User {
   phone        String?   @unique
   createdAt    DateTime @default(now())
   orders       Order[]
-    emailVerifications EmailVerification[]
-    oauthAccounts      OAuthAccount[]
+  emailVerifications EmailVerification[]
+  oauthAccounts      OAuthAccount[]
 }
 model Market {
   symbol      String  @id

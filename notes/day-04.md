@@ -112,7 +112,9 @@ Real exchanges → email + password + OTP = **2FA**
 1. **Make a state:** random value → saved in a cookie (`cookie-parser`)
 2. **Redirect to GitHub** with `client_id`, `redirect_uri`, `scope`, `state`
 3. **User clicks Authorize** → GitHub returns `code` + same `state`
-4. **Check state** = cookie → stops forged logins. Delete cookie
+4. **Check state:** returned state = cookie state?
+   - No → link came from someone else's login → refuse
+   - Delete cookie → used once
 5. **Swap code + secret** for GitHub's access token (server only)
 6. **Ask GitHub who this is:** `/user` → id, `/user/emails` → primary verified email
 7. **Find or create** the user (linking rules)
