@@ -35,6 +35,7 @@ model Order {
   userId       String
   marketSymbol String
   side         OrderSide
+  price        Float
   qty          Float
   createdAt    DateTime  @default(now())
   user User    @relation(fields: [userId],references:[id])
