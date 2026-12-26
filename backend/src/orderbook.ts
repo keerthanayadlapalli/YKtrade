@@ -7,7 +7,13 @@ export type BookOrder = {
     price: number;
     qty: number;
 }
-
+export type Fill ={
+  makerOrderId: string;
+  takerOrderId: string;
+  price: number;
+  qty: number;
+}
+const DUST = 1e-9;
 export type PriceLevel = {
     price: number;
     qty: number;
@@ -28,6 +34,35 @@ export class OrderBook{
      else{
         list.splice(index, 0, order);
      }
+    }
+    place(order: BookOrder): Fill[]{
+      const fills: Fill[] = [];
+      const opposite = order.side === "buy" ? this.asks : this.bids;
+
+      while(order.qty > DUST && opposite.length >0){
+        const best = opposite[0];
+        const crosses = order.side ==="buy" ? order.price>=best.price : order.price<= best.price;
+        if(!crosses) break;
+
+        const qty = Math.min(order.qty,best.qty);
+        fills.push({
+          makerOrderId: best.id,
+          takerOrderId: order.id,
+          price: best.price,
+          qty
+        });
+        order.qty -= qty;
+        best.qty -= qty;
+
+        if(best.qty <=DUST){
+          opposite.shift();
+        }
+      }
+
+        if(order.qty > DUST){
+          this.add(order);
+        }
+        return fills;
     }
      cancel(orderId : string): boolean {
         for(const list of [this.bids,this.asks]){

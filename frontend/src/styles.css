@@ -134,3 +134,15 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-col
 .button.buy-btn { border: 0; background: var(--buy); color: #04150d; }
 .button.sell-btn { border: 0; background: var(--sell); color: #fff; }
 .button.buy-btn:disabled, .button.sell-btn:disabled { opacity: 0.6; cursor: wait; }
+
+/* ---------- Trades + statuses (Day 9) ---------- */
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.trade-row { display: grid; grid-template-columns: 1fr 1fr auto; padding: 4px 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.trade-row .price.buy { color: var(--buy); }
+.trade-row .price.sell { color: var(--sell); }
+.book-head span:nth-child(3) { text-align: right; }
+.muted { color: var(--muted); }
+.status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--bg); color: var(--muted); }
+.status.open { color: var(--accent); }
+.status.filled { color: var(--buy); }
+.status.cancelled { color: var(--muted); text-decoration: line-through; }

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.ts";
 import OrderBookPanel from "./OrderBookPanel.tsx";
 import OrderForm from "./OrderForm.tsx";
-import type { Book, Market, Order } from "./types.ts";
+import TradesPanel from "./TradesPanel.tsx";
+import type { Book, Market, Order, Trade } from "./types.ts";
 
 type Props = { onLogout: () => void };
 
@@ -17,6 +18,7 @@ export default function HomeScreen({ onLogout }: Props) {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [market, setMarket] = useState("BTCUSDT");
   const [book, setBook] = useState<Book | null>(null);
+  const [trades, setTrades] = useState<Trade[] | null>(null);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [price, setPrice] = useState("");
   const [error, setError] = useState("");
@@ -25,8 +27,10 @@ export default function HomeScreen({ onLogout }: Props) {
     api<Market[]>("/markets").then(setMarkets).catch(() => {});
   }, []);
 
+  // Book and recent trades for the selected market.
   const loadBook = useCallback(() => {
     api<Book>(`/orderbook/${market}`).then(setBook).catch((err: Error) => setError(err.message));
+    api<Trade[]>(`/trades/${market}`).then(setTrades).catch(() => {});
   }, [market]);
 
   const loadOrders = useCallback(() => {
@@ -39,10 +43,14 @@ export default function HomeScreen({ onLogout }: Props) {
   // (Day 13 replaces this polling with WebSockets: the server pushes changes.)
   useEffect(() => {
     setBook(null);
+    setTrades(null);
     loadBook();
-    const timer = setInterval(loadBook, REFRESH_MS);
+    const timer = setInterval(() => {
+      loadBook();
+      loadOrders();
+    }, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [loadBook]);
+  }, [loadBook, loadOrders]);
 
   useEffect(() => {
     loadOrders();
@@ -89,7 +97,10 @@ export default function HomeScreen({ onLogout }: Props) {
 
       <div className="trade-grid">
         <OrderBookPanel book={book} onPickPrice={(p) => setPrice(String(p))} />
-        <OrderForm market={market} price={price} onPriceChange={setPrice} onPlaced={refreshAll} />
+        <div className="stack">
+          <OrderForm market={market} price={price} onPriceChange={setPrice} onPlaced={refreshAll} />
+          <TradesPanel trades={trades} />
+        </div>
       </div>
 
       <div className="panel">
@@ -99,16 +110,19 @@ export default function HomeScreen({ onLogout }: Props) {
         {marketOrders && marketOrders.length > 0 && (
           <table className="orders">
             <thead>
-              <tr><th>Side</th><th className="num">Price</th><th className="num">Qty</th><th>Placed</th><th></th></tr>
+              <tr><th>Side</th><th className="num">Price</th><th className="num">Filled / Qty</th><th>Status</th><th>Placed</th><th></th></tr>
             </thead>
             <tbody>
               {marketOrders.map((order) => (
                 <tr key={order.id}>
                   <td className={order.side}>{order.side}</td>
                   <td className="num">{order.price.toLocaleString()}</td>
-                  <td className="num">{order.qty}</td>
+                  <td className="num">{+order.filledQty.toFixed(8)} / {order.qty}</td>
+                  <td><span className={`status ${order.status}`}>{statusLabel(order)}</span></td>
                   <td>{new Date(order.createdAt).toLocaleString()}</td>
-                  <td className="num"><button className="link" onClick={() => cancel(order.id)}>Cancel</button></td>
+                  <td className="num">
+                    {order.status === "open" && <button className="link" onClick={() => cancel(order.id)}>Cancel</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -117,4 +131,9 @@ export default function HomeScreen({ onLogout }: Props) {
       </div>
     </div>
   );
+}
+
+function statusLabel(order: Order): string {
+  if (order.status === "open" && order.filledQty > 0) return "partly filled";
+  return order.status;
 }

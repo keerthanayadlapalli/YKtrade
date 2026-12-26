@@ -11,6 +11,11 @@ enum OrderSide {
   buy
   sell
 }
+enum OrderStatus {
+  open
+  filled
+  cancelled
+}
 model User {
   id           String   @id @default(uuid())
   username     String?   @unique
@@ -28,6 +33,7 @@ model Market {
   name        String
   maxLeverage Int
   orders      Order[]
+  trades      Trade[]
 }
 
 model Order {
@@ -37,9 +43,26 @@ model Order {
   side         OrderSide
   price        Float
   qty          Float
+  filledQty    Float     @default(0)
+  status       OrderStatus  @default(open)
   createdAt    DateTime  @default(now())
   user User    @relation(fields: [userId],references:[id])
   market Market @relation(fields: [marketSymbol], references: [symbol])
+  makerTrades Trade[] @relation("MakerTrades")
+  takerTrades Trade[] @relation("TakerTrades")
+}
+model Trade {
+  id           String   @id @default(uuid())
+  marketSymbol String
+  price        Float
+  qty          Float
+  makerOrderId String
+  takerOrderId String
+  createdAt    DateTime @default(now())
+
+  market     Market @relation(fields: [marketSymbol], references: [symbol])
+  makerOrder Order  @relation("MakerTrades", fields: [makerOrderId], references: [id])
+  takerOrder Order  @relation("TakerTrades", fields: [takerOrderId], references: [id])
 }
 model RevokedToken {
   tokenId   String   @id

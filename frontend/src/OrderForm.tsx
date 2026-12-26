@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./api.ts";
-import type { Side } from "./types.ts";
+import type { Fill, Side } from "./types.ts";
 
 type Props = {
   market: string;
@@ -14,14 +14,19 @@ export default function OrderForm({ market, price, onPriceChange, onPlaced }: Pr
   const [side, setSide] = useState<Side>("buy");
   const [qty, setQty] = useState("");
   const [error, setError] = useState("");
+  const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    setResult("");
     setBusy(true);
     try {
-      await api("/orders", "POST", { market, side, qty: Number(qty), price: Number(price) });
+      const placed = await api<{ fills: Fill[]; qty: number; filledQty: number }>("/orders", "POST", {
+        market, side, qty: Number(qty), price: Number(price),
+      });
+      setResult(describe(placed.fills, placed.qty, placed.filledQty));
       setQty("");
       onPlaced();
     } catch (err) {
@@ -50,10 +55,19 @@ export default function OrderForm({ market, price, onPriceChange, onPlaced }: Pr
         <p className="hint small">Total: {(Number(price) * Number(qty)).toLocaleString()} USDT</p>
       )}
       {error && <p className="message error">{error}</p>}
+      {result && <p className="message notice">{result}</p>}
       <button className={`button ${side === "buy" ? "buy-btn" : "sell-btn"}`} disabled={busy}>
         {busy ? "Placing…" : `${side === "buy" ? "Buy" : "Sell"} ${market.replace("USDT", "")}`}
       </button>
       <p className="hint small">Tip: click a price in the book to copy it here.</p>
     </form>
   );
+}
+
+// e.g. "Traded 1 @ 100, 1 @ 101. 1 left waiting in the book."
+function describe(fills: Fill[], qty: number, filledQty: number): string {
+  const left = +(qty - filledQty).toFixed(8);
+  if (fills.length === 0) return `No match yet: your order is waiting in the book.`;
+  const traded = fills.map((f) => `${f.qty} @ ${f.price.toLocaleString()}`).join(", ");
+  return left > 0 ? `Traded ${traded}. ${left} left waiting in the book.` : `Traded ${traded}. Fully filled.`;
 }

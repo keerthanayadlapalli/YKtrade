@@ -8,8 +8,20 @@ export type Order = {
   side: Side;
   qty: number;
   price: number;
+  filledQty: number;
+  status: "open" | "filled" | "cancelled";
   createdAt: string;
 };
+
+export type Trade = {
+  id: string;
+  marketSymbol: string;
+  price: number;
+  qty: number;
+  createdAt: string;
+};
+
+export type Fill = { makerOrderId: string; takerOrderId: string; price: number; qty: number };
 
 export type PriceLevel = { price: number; qty: number };
 
