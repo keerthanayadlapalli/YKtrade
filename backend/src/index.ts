@@ -2,13 +2,13 @@ import express from "express";
 import { prisma } from "./db.ts";
 import bcrypt from "bcrypt";
 import { createToken, requireAuth } from "./auth.ts";
-import { randomBytes ,randomInt } from "node:crypto";
+import { randomBytes ,randomInt, randomUUID } from "node:crypto";
 import { sendVerificationEmail } from "./mailer.ts";
 import { sendSms } from "./sms.ts";
 import cookieParser from "cookie-parser";
 import { githubLoginUrl,exchangeCodeForToken, getGithubUser } from "./github.ts";
 import { googleLoginUrl,getGoogleUser } from "./google.ts";
-import { getBook } from "./books.ts";
+import { getBook, loadBook,inOrder } from "./books.ts";
 import type { Prisma } from "./generated/prisma/client.ts";
 const app = express();
 const PORT = 3000;
@@ -303,36 +303,56 @@ app.post("/orders",requireAuth, async (req, res) => {
     return;
   }
 
-  const order = await prisma.order.create({
-    data: { userId: res.locals.userId, marketSymbol: market, side, qty,price },
-  });
-  const fills = getBook(market).place({
-    id: order.id,
-    userId: order.userId,
-    side,
-    price,
-    qty
-  });
-  if(fills.length >0){
-    await prisma.$transaction(async (tx)=>{
-      for(const fill of fills){
-        await tx.trade.create({
-          data:{
-            marketSymbol: market,
-            price: fill.price,
-            qty: fill.qty,
-            makerOrderId: fill.makerOrderId,
-            takerOrderId: fill.takerOrderId,
-          }
-        });
-        await addFill(tx, fill.makerOrderId, fill.qty);
-        await addFill(tx, fill.takerOrderId, fill.qty);
-      }
+  const userId = res.locals.userId;
+
+  const result = await inOrder(market,async()=>{
+    const orderId = randomUUID();
+    const fills = getBook(market).place({
+      id: orderId,
+      userId,
+      side,
+      price,
+      qty
     });
-  }
-  const saved = await prisma.order.findUnique({ where: { id: order.id } });
-  res.status(201).json({ ...saved, fills });
+    try{
+      return await prisma.$transaction(async(tx)=>{
+        await tx.order.create({
+          data: {
+            id: orderId,
+            userId,
+            marketSymbol: market,
+            side,
+            qty,
+            price
+          },
+        });
+      for (const fill of fills) {
+      await tx.trade.create({
+        data: {
+          marketSymbol: market,
+          price: fill.price,
+          qty: fill.qty,
+          makerOrderId: fill.makerOrderId,
+          takerOrderId: fill.takerOrderId,
+        },
+      });
+      await addFill(tx, fill.makerOrderId, fill.qty);
+      await addFill(tx, fill.takerOrderId, fill.qty);
+    }
+      const saved = await tx.order.findUniqueOrThrow({ 
+        where: { id: orderId } 
+      });
+      return {...saved,fills};
+      });
+    }
+    catch(err){
+      await loadBook(market);
+      throw err;
+    }
+  });
+  res.status(201).json(result);
 });
+  
 app.get("/orderbook/:symbol", async (req, res) => {
   const market = await prisma.market.findUnique({ where: { symbol: req.params.symbol } });
   if (!market) {
@@ -350,16 +370,28 @@ app.get("/orderbook/:symbol", async (req, res) => {
 });
 app.delete("/orders/:id", requireAuth, async (req, res) => {
   const order = await prisma.order.findFirst({
-    where: { id: String(req.params.id), userId: res.locals.userId,status: "open" },
+    where: { id: String(req.params.id), userId: res.locals.userId},
   });
   if (!order) {
     res.status(404).json({ error: "Order not found" });
     return;
   }
-  getBook(order.marketSymbol).cancel(order.id);
-  await prisma.order.update({ where: { id: order.id }, data: { status: "cancelled" } });
+   const cancelled = await inOrder(order.marketSymbol, async () => {
+    const { count } = await prisma.order.updateMany({
+      where: { id: order.id, status: "open" },
+      data: { status: "cancelled" },
+    });
+    if (count === 1) getBook(order.marketSymbol).cancel(order.id);
+    return count === 1;
+  });
+
+  if (!cancelled) {
+    res.status(404).json({ error: "Order not found" });
+    return;
+  }
   res.json({ message: "Order cancelled" });
 });
+
 app.get("/trades/:symbol", async (req, res) => {
   const trades = await prisma.trade.findMany({
     where: { marketSymbol: req.params.symbol },
@@ -410,7 +442,11 @@ for (const order of savedOrders) {
     qty: order.qty - order.filledQty,
   });
 }
-console.log(`Loaded ${savedOrders.length} orders into the order books`);
+let loaded = 0;
+for (const market of await prisma.market.findMany()) {
+  loaded += await loadBook(market.symbol);
+}
+console.log(`Loaded ${loaded} orders into the order books`);
 app.listen(PORT, () => {
   console.log(`API running at http://localhost:${PORT}`);
 });
