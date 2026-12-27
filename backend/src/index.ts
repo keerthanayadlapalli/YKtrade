@@ -10,6 +10,7 @@ import { githubLoginUrl,exchangeCodeForToken, getGithubUser } from "./github.ts"
 import { googleLoginUrl,getGoogleUser } from "./google.ts";
 import { getBook, loadBook,inOrder } from "./books.ts";
 import type { Prisma } from "./generated/prisma/client.ts";
+import {initialMargin} from "./trading.ts";
 const app = express();
 const PORT = 3000;
 
@@ -279,7 +280,7 @@ async function addFill(tx: Prisma.TransactionClient, orderId: string, qty: numbe
   }
 }
 app.post("/orders",requireAuth, async (req, res) => {
-  const { market, side, qty,price} = req.body ?? {};
+  const { market, side, qty, price, leverage} = req.body ?? {};
 
   if (typeof market !== "string") {
     res.status(400).json({ error: "market is required" });
@@ -302,28 +303,42 @@ app.post("/orders",requireAuth, async (req, res) => {
     res.status(400).json({ error: "price must be a positive number" });
     return;
   }
+  if (!Number.isInteger(leverage) || leverage<1 || leverage> found.maxLeverage){
+    res.status(400).json({ error: `leverage must be a whole number between 1 and ${found.maxLeverage}` });
+    return;
+  }
+  const margin = initialMargin(qty,price,leverage);
 
   const userId = res.locals.userId;
 
   const result = await inOrder(market,async()=>{
     const orderId = randomUUID();
-    const fills = getBook(market).place({
-      id: orderId,
-      userId,
-      side,
-      price,
-      qty
-    });
+  
     try{
       return await prisma.$transaction(async(tx)=>{
+        const {count} = await tx.user.updateMany({
+          where: {id:userId, balance:{gte:margin}},
+          data: {balance:{decrement:margin}, locked:{increment:margin}},
+        }); 
+        if(count === 0){
+          throw new Error("Not enough balance");
+        }
+          const fills = getBook(market).place({
+            id: orderId,
+            userId,
+            side,
+            price,
+            qty
+          });
         await tx.order.create({
           data: {
-            id: orderId,
+           id: orderId,
             userId,
             marketSymbol: market,
             side,
             qty,
-            price
+            price,
+            leverage
           },
         });
       for (const fill of fills) {
@@ -346,10 +361,15 @@ app.post("/orders",requireAuth, async (req, res) => {
       });
     }
     catch(err){
+      if(err instanceof Error && err.message === "Not enough balance") return null;
       await loadBook(market);
       throw err;
     }
   });
+  if (!result) {
+    res.status(400).json({ error: "Not enough balance" });
+    return;
+  }
   res.status(201).json(result);
 });
   
@@ -377,9 +397,20 @@ app.delete("/orders/:id", requireAuth, async (req, res) => {
     return;
   }
    const cancelled = await inOrder(order.marketSymbol, async () => {
-    const { count } = await prisma.order.updateMany({
-      where: { id: order.id, status: "open" },
-      data: { status: "cancelled" },
+        const count = await prisma.$transaction(async (tx) => {
+      const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+      const { count } = await tx.order.updateMany({
+        where: { id: order.id, status: "open" },
+        data: { status: "cancelled" },
+      });
+      if (count === 1) {
+        const unlock = initialMargin(current.qty - current.filledQty, current.price, current.leverage);
+        await tx.user.update({
+          where: { id: current.userId },
+          data: { balance: { increment: unlock }, locked: { decrement: unlock } },
+        });
+      }
+      return count;
     });
     if (count === 1) getBook(order.marketSymbol).cancel(order.id);
     return count === 1;
@@ -407,6 +438,28 @@ app.get("/orders",requireAuth, async (req, res) => {
   });
   res.json(orders);
 });
+app.post("/deposit", requireAuth, async(req,res)=>{
+  const {amount} = req.body;
+
+  if(typeof amount !== "number" || amount<=0 || amount > 100000){
+    res.status(400).json({error:"amount must be a number between 0 and 100000"});
+    return;
+  }
+  const user = await prisma.user.update({
+    where: {id: res.locals.userId},
+    data: {balance: {increment:amount}},
+    select:{balance:true, locked: true},
+  });
+  res.json(user);
+});
+app.get("/balance", requireAuth,async (req,res)=>{
+  const user = await prisma.user.findUniqueOrThrow({
+    where: {id: res.locals.userId},
+    select: {balance:true, locked: true},
+  });
+  res.json(user);
+})
+  
 app.get("/auth/verify-email", async (req, res) => {
   const { token } = req.query;
 

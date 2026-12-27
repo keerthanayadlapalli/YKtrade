@@ -24,6 +24,8 @@ model User {
   passwordHash String?
   phone        String?   @unique
   createdAt    DateTime @default(now())
+  balance      Float    @default(0)
+  locked       Float    @default(0)
   orders       Order[]
   emailVerifications EmailVerification[]
   oauthAccounts      OAuthAccount[]
@@ -43,6 +45,7 @@ model Order {
   side         OrderSide
   price        Float
   qty          Float
+  leverage     Int       @default(1)
   filledQty    Float     @default(0)
   status       OrderStatus  @default(open)
   createdAt    DateTime  @default(now())
