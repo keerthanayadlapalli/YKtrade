@@ -10,7 +10,9 @@ import { githubLoginUrl,exchangeCodeForToken, getGithubUser } from "./github.ts"
 import { googleLoginUrl,getGoogleUser } from "./google.ts";
 import { getBook, loadBook,inOrder } from "./books.ts";
 import type { Prisma } from "./generated/prisma/client.ts";
-import {initialMargin} from "./trading.ts";
+import {initialMargin, pnl} from "./trading.ts";
+import { applyFill } from "./positions.ts";
+
 const app = express();
 const PORT = 3000;
 
@@ -278,6 +280,41 @@ async function addFill(tx: Prisma.TransactionClient, orderId: string, qty: numbe
   if (order.filledQty >= order.qty - 1e-9) {
     await tx.order.update({ where: { id: orderId }, data: { status: "filled" } });
   }
+  return order;
+}
+type FilledOrder = Awaited<ReturnType<typeof addFill>>;
+
+async function updatePosition(tx: Prisma.TransactionClient, order: FilledOrder, qty: number, price: number) {
+  const key = { userId: order.userId, marketSymbol: order.marketSymbol };
+  const pos = await tx.position.findUnique({ where: { userId_marketSymbol: key } });
+
+  const r = applyFill(pos, {
+    side: order.side,
+    qty,
+    price,
+    margin: initialMargin(qty, order.price, order.leverage),
+  });
+
+  if (r.position) {
+    const data = { side: r.position.side, qty: r.position.qty, entryPrice: r.position.entryPrice, margin: r.position.margin };
+    await tx.position.upsert({
+      where: { userId_marketSymbol: key },
+      create: { ...key, ...data },
+      update: data,
+    });
+  } else if (pos) {
+    await tx.position.delete({ where: { id: pos.id } });
+  }
+
+  if (r.released !== 0 || r.realizedPnl !== 0) {
+    await tx.user.update({
+      where: { id: order.userId },
+      data: {
+        balance: { increment: r.released + r.realizedPnl },
+        locked: { decrement: r.released },
+      },
+    });
+  }
 }
 app.post("/orders",requireAuth, async (req, res) => {
   const { market, side, qty, price, leverage} = req.body ?? {};
@@ -351,8 +388,10 @@ app.post("/orders",requireAuth, async (req, res) => {
           takerOrderId: fill.takerOrderId,
         },
       });
-      await addFill(tx, fill.makerOrderId, fill.qty);
-      await addFill(tx, fill.takerOrderId, fill.qty);
+      const maker = await addFill(tx, fill.makerOrderId, fill.qty);
+      const taker = await addFill(tx, fill.takerOrderId, fill.qty);
+      await updatePosition(tx, maker, fill.qty, fill.price);
+      await updatePosition(tx, taker, fill.qty, fill.price);
     }
       const saved = await tx.order.findUniqueOrThrow({ 
         where: { id: orderId } 
@@ -459,7 +498,31 @@ app.get("/balance", requireAuth,async (req,res)=>{
   });
   res.json(user);
 })
-  
+app.get("/positions", requireAuth, async (req, res) => {
+  const positions = await prisma.position.findMany({
+    where: { userId: res.locals.userId },
+  });
+
+  const result = [];
+  for (const p of positions) {
+    const last = await prisma.trade.findFirst({
+      where: { marketSymbol: p.marketSymbol },
+      orderBy: { createdAt: "desc" },
+    });
+    const markPrice = last?.price ?? p.entryPrice;
+    const direction = p.side === "buy" ? "long" : "short";
+    result.push({
+      market: p.marketSymbol,
+      side: direction,
+      qty: p.qty,
+      entryPrice: p.entryPrice,
+      markPrice,
+      margin: p.margin,
+      unrealizedPnl: pnl(direction, p.qty, p.entryPrice, markPrice),
+    });
+  }
+  res.json(result);
+});
 app.get("/auth/verify-email", async (req, res) => {
   const { token } = req.query;
 

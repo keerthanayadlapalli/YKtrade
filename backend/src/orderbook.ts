@@ -13,7 +13,7 @@ export type Fill ={
   price: number;
   qty: number;
 }
-const DUST = 1e-9;
+ export const DUST = 1e-9;
 export type PriceLevel = {
     price: number;
     qty: number;
