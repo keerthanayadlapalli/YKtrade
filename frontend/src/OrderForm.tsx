@@ -4,15 +4,18 @@ import type { Fill, Side } from "./types.ts";
 
 type Props = {
   market: string;
+  maxLeverage: number;
+  markPrice: number | null;
   price: string;
   onPriceChange: (price: string) => void;
   onPlaced: () => void;
 };
 
-// POST /orders with a limit price.
-export default function OrderForm({ market, price, onPriceChange, onPlaced }: Props) {
+// POST /orders with a limit price and leverage.
+export default function OrderForm({ market, maxLeverage, markPrice, price, onPriceChange, onPlaced }: Props) {
   const [side, setSide] = useState<Side>("buy");
   const [qty, setQty] = useState("");
+  const [leverage, setLeverage] = useState("5");
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,7 +27,7 @@ export default function OrderForm({ market, price, onPriceChange, onPlaced }: Pr
     setBusy(true);
     try {
       const placed = await api<{ fills: Fill[]; qty: number; filledQty: number }>("/orders", "POST", {
-        market, side, qty: Number(qty), price: Number(price),
+        market, side, qty: Number(qty), price: Number(price), leverage: Number(leverage),
       });
       setResult(describe(placed.fills, placed.qty, placed.filledQty));
       setQty("");
@@ -36,23 +39,46 @@ export default function OrderForm({ market, price, onPriceChange, onPlaced }: Pr
     }
   }
 
+  const p = Number(price);
+  const q = Number(qty);
+  const lev = Number(leverage);
+  const valid = p > 0 && q > 0 && lev >= 1;
+
   return (
     <form className="panel form" onSubmit={submit}>
       <h2 className="panel-title">Place order</h2>
       <div className="side-toggle">
-        <button type="button" className={side === "buy" ? "buy active" : "buy"} onClick={() => setSide("buy")}>Buy</button>
-        <button type="button" className={side === "sell" ? "sell active" : "sell"} onClick={() => setSide("sell")}>Sell</button>
+        <button type="button" className={side === "buy" ? "buy active" : "buy"} onClick={() => setSide("buy")}>Buy / Long</button>
+        <button type="button" className={side === "sell" ? "sell active" : "sell"} onClick={() => setSide("sell")}>Sell / Short</button>
       </div>
       <label>
-        Price (USDT)
-        <input value={price} onChange={(e) => onPriceChange(e.target.value)} inputMode="decimal" placeholder="50000" required />
+        <span className="row">
+          Price (USDT)
+          {markPrice !== null && (
+            <button type="button" className="link small-link" onClick={() => onPriceChange(markPrice.toFixed(2))}>
+              Use mark price
+            </button>
+          )}
+        </span>
+        <input value={price} onChange={(e) => onPriceChange(e.target.value)} inputMode="decimal" placeholder={markPrice?.toFixed(2) ?? "50000"} required />
       </label>
-      <label>
-        Qty
-        <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="0.5" required />
-      </label>
-      {price && qty && Number(price) > 0 && Number(qty) > 0 && (
-        <p className="hint small">Total: {(Number(price) * Number(qty)).toLocaleString()} USDT</p>
+      {markPrice !== null && (
+        <p className="band">Allowed: {(markPrice * 0.9).toFixed(2)} – {(markPrice * 1.1).toFixed(2)} (within 10% of mark)</p>
+      )}
+      <div className="form-row">
+        <label>
+          Qty
+          <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="0.01" required />
+        </label>
+        <label>
+          Leverage (1–{maxLeverage}×)
+          <input value={leverage} onChange={(e) => setLeverage(e.target.value)} inputMode="numeric" required />
+        </label>
+      </div>
+      {valid && (
+        <p className="hint small">
+          Size: {(p * q).toLocaleString()} USDT · Margin to lock: <strong>{(p * q / lev).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDT</strong>
+        </p>
       )}
       {error && <p className="message error">{error}</p>}
       {result && <p className="message notice">{result}</p>}

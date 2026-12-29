@@ -146,3 +146,17 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-col
 .status.open { color: var(--accent); }
 .status.filled { color: var(--buy); }
 .status.cancelled { color: var(--muted); text-decoration: line-through; }
+
+/* ---------- Account, mark price, positions (Day 12) ---------- */
+.mark { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.mark strong { font-size: 18px; }
+.mark .hint { font-size: 12px; }
+.toolbar-left { display: flex; align-items: center; gap: 16px; }
+.balance-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.balance-grid div { display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
+.balance-grid strong { font-size: 18px; }
+.deposit { display: flex; gap: 8px; margin-bottom: 10px; }
+.deposit input { flex: 1; min-width: 0; padding: 8px 10px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.band { font-size: 12px; color: var(--muted); }
+.small-link { font-size: 12px; }

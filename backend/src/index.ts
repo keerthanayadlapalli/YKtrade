@@ -12,6 +12,7 @@ import { getBook, loadBook,inOrder } from "./books.ts";
 import type { Prisma } from "./generated/prisma/client.ts";
 import {initialMargin, pnl} from "./trading.ts";
 import { applyFill } from "./positions.ts";
+import { getPrice, startPriceFeed } from "./prices.ts";
 
 const app = express();
 const PORT = 3000;
@@ -40,6 +41,14 @@ app.get("/markets/:symbol", async (req, res) => {
   }
 
   res.json(market);
+});
+app.get("/prices/:symbol", (req, res) => {
+  const price = getPrice(req.params.symbol);
+  if (price === undefined) {
+    res.status(503).json({ error: "No live price right now" });
+    return;
+  }
+  res.json({ symbol: req.params.symbol, markPrice: price });
 });
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -344,6 +353,15 @@ app.post("/orders",requireAuth, async (req, res) => {
     res.status(400).json({ error: `leverage must be a whole number between 1 and ${found.maxLeverage}` });
     return;
   }
+    const mark = getPrice(market);
+  if (mark === undefined) {
+    res.status(503).json({ error: "No live price right now, try again" });
+    return;
+  }
+  if (Math.abs(price - mark) / mark > 0.1) {
+    res.status(400).json({ error: `price must be within 10% of the mark price (${mark.toFixed(2)})` });
+    return;
+  }
   const margin = initialMargin(qty,price,leverage);
 
   const userId = res.locals.userId;
@@ -505,11 +523,7 @@ app.get("/positions", requireAuth, async (req, res) => {
 
   const result = [];
   for (const p of positions) {
-    const last = await prisma.trade.findFirst({
-      where: { marketSymbol: p.marketSymbol },
-      orderBy: { createdAt: "desc" },
-    });
-    const markPrice = last?.price ?? p.entryPrice;
+    const markPrice = getPrice(p.marketSymbol) ?? p.entryPrice;
     const direction = p.side === "buy" ? "long" : "short";
     result.push({
       market: p.marketSymbol,
@@ -559,10 +573,13 @@ for (const order of savedOrders) {
   });
 }
 let loaded = 0;
+const symbols: string[] = [];
 for (const market of await prisma.market.findMany()) {
   loaded += await loadBook(market.symbol);
+  symbols.push(market.symbol);
 }
 console.log(`Loaded ${loaded} orders into the order books`);
+startPriceFeed(symbols);
 app.listen(PORT, () => {
   console.log(`API running at http://localhost:${PORT}`);
 });

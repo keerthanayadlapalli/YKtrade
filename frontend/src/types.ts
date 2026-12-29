@@ -33,3 +33,15 @@ export type Book = {
   bids: PriceLevel[];
   asks: PriceLevel[];
 };
+
+export type Balance = { balance: number; locked: number };
+
+export type Position = {
+  market: string;
+  side: "long" | "short";
+  qty: number;
+  entryPrice: number;
+  markPrice: number;
+  margin: number;
+  unrealizedPnl: number;
+};

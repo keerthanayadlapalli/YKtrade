@@ -3,7 +3,9 @@ import { api } from "./api.ts";
 import OrderBookPanel from "./OrderBookPanel.tsx";
 import OrderForm from "./OrderForm.tsx";
 import TradesPanel from "./TradesPanel.tsx";
-import type { Book, Market, Order, Trade } from "./types.ts";
+import AccountPanel from "./AccountPanel.tsx";
+import PositionsPanel from "./PositionsPanel.tsx";
+import type { Balance, Book, Market, Order, Position, Trade } from "./types.ts";
 
 type Props = { onLogout: () => void };
 
@@ -21,6 +23,9 @@ export default function HomeScreen({ onLogout }: Props) {
   const [trades, setTrades] = useState<Trade[] | null>(null);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [price, setPrice] = useState("");
+  const [markPrice, setMarkPrice] = useState<number | null>(null);
+  const [balance, setBalance] = useState<Balance | null>(null);
+  const [positions, setPositions] = useState<Position[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,7 +36,16 @@ export default function HomeScreen({ onLogout }: Props) {
   const loadBook = useCallback(() => {
     api<Book>(`/orderbook/${market}`).then(setBook).catch((err: Error) => setError(err.message));
     api<Trade[]>(`/trades/${market}`).then(setTrades).catch(() => {});
+    // Live mark price from Binance (via our backend). 503 = no live price right now.
+    api<{ markPrice: number }>(`/prices/${market}`)
+      .then((r) => setMarkPrice(r.markPrice))
+      .catch(() => setMarkPrice(null));
   }, [market]);
+
+  const loadAccount = useCallback(() => {
+    api<Balance>("/balance").then(setBalance).catch(() => {});
+    api<Position[]>("/positions").then(setPositions).catch(() => {});
+  }, []);
 
   const loadOrders = useCallback(() => {
     api<Order[]>("/orders")
@@ -40,17 +54,20 @@ export default function HomeScreen({ onLogout }: Props) {
   }, [onLogout]);
 
   // Refresh the book every 2 seconds so you see other users' orders too.
-  // (Day 13 replaces this polling with WebSockets: the server pushes changes.)
+  // (Day 14 replaces this polling with WebSockets: the server pushes changes.)
   useEffect(() => {
     setBook(null);
     setTrades(null);
+    setMarkPrice(null);
     loadBook();
+    loadAccount();
     const timer = setInterval(() => {
       loadBook();
       loadOrders();
+      loadAccount();
     }, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [loadBook, loadOrders]);
+  }, [loadBook, loadOrders, loadAccount]);
 
   useEffect(() => {
     loadOrders();
@@ -59,6 +76,7 @@ export default function HomeScreen({ onLogout }: Props) {
   function refreshAll() {
     loadBook();
     loadOrders();
+    loadAccount();
   }
 
   async function cancel(id: string) {
@@ -79,16 +97,24 @@ export default function HomeScreen({ onLogout }: Props) {
   }
 
   const marketOrders = orders?.filter((o) => o.marketSymbol === market) ?? null;
+  const maxLeverage = markets.find((m) => m.symbol === market)?.maxLeverage ?? 10;
 
   return (
     <div className="trade">
       <div className="toolbar">
+        <div className="toolbar-left">
         <div className="market-tabs">
           {(markets.length ? markets.map((m) => m.symbol) : ["BTCUSDT", "ETHUSDT"]).map((symbol) => (
             <button key={symbol} className={symbol === market ? "tab active" : "tab"} onClick={() => { setMarket(symbol); setPrice(""); }}>
               {symbol}
             </button>
           ))}
+        </div>
+        <div className="mark">
+          <span className="hint">Mark</span>
+          <strong>{markPrice === null ? "—" : markPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+          <span className="hint">Binance</span>
+        </div>
         </div>
         <button className="button secondary small" onClick={logout}>Log out</button>
       </div>
@@ -98,10 +124,13 @@ export default function HomeScreen({ onLogout }: Props) {
       <div className="trade-grid">
         <OrderBookPanel book={book} onPickPrice={(p) => setPrice(String(p))} />
         <div className="stack">
-          <OrderForm market={market} price={price} onPriceChange={setPrice} onPlaced={refreshAll} />
+          <AccountPanel balance={balance} onDeposited={refreshAll} />
+          <OrderForm market={market} maxLeverage={maxLeverage} markPrice={markPrice} price={price} onPriceChange={setPrice} onPlaced={refreshAll} />
           <TradesPanel trades={trades} />
         </div>
       </div>
+
+      <PositionsPanel positions={positions} />
 
       <div className="panel">
         <h2 className="panel-title">My {market} orders</h2>
