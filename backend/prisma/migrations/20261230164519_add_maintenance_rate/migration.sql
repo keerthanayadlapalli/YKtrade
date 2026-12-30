@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Market" ADD COLUMN     "maintenanceRate" DOUBLE PRECISION NOT NULL DEFAULT 0.005;

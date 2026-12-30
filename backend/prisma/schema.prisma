@@ -38,6 +38,7 @@ model Market {
   orders      Order[]
   trades      Trade[]
   positions Position[]
+    maintenanceRate Float   @default(0.005)
 }
 model Position {
   id           String    @id @default(uuid())

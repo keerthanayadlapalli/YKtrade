@@ -18,7 +18,7 @@ export type FillResult = {
     released: number;
 }
 
-function direction(side:OrderSide){
+export function direction(side:OrderSide){
     return side==="buy"? "long": "short";
 }
 export function applyFill(pos: Pos | null, fill: PosFill):FillResult {

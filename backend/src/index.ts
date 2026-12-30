@@ -13,6 +13,8 @@ import type { Prisma } from "./generated/prisma/client.ts";
 import {initialMargin, pnl} from "./trading.ts";
 import { applyFill } from "./positions.ts";
 import { getPrice, startPriceFeed } from "./prices.ts";
+import { startLiquidator } from "./liquidator.ts";
+import { liqPrice } from "./liquidation.ts";
 
 const app = express();
 const PORT = 3000;
@@ -519,6 +521,7 @@ app.get("/balance", requireAuth,async (req,res)=>{
 app.get("/positions", requireAuth, async (req, res) => {
   const positions = await prisma.position.findMany({
     where: { userId: res.locals.userId },
+    include: { market: true },
   });
 
   const result = [];
@@ -533,6 +536,7 @@ app.get("/positions", requireAuth, async (req, res) => {
       markPrice,
       margin: p.margin,
       unrealizedPnl: pnl(direction, p.qty, p.entryPrice, markPrice),
+      liquidationPrice: liqPrice(p, p.market.maintenanceRate),
     });
   }
   res.json(result);
@@ -580,6 +584,7 @@ for (const market of await prisma.market.findMany()) {
 }
 console.log(`Loaded ${loaded} orders into the order books`);
 startPriceFeed(symbols);
+startLiquidator();
 app.listen(PORT, () => {
   console.log(`API running at http://localhost:${PORT}`);
 });
