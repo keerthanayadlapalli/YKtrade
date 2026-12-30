@@ -1,0 +1,88 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* YKtrade design tokens: a dark trading terminal.
+   Near-black canvas, slightly lifted panels, hairline borders,
+   green/red for direction, one electric-indigo accent. */
+@theme {
+  --color-canvas: #08090b;
+  --color-panel: #0f1114;
+  --color-raised: #15181d;
+  --color-hover: #1b1f25;
+  --color-line: #1e2228;
+  --color-line-strong: #2a2f37;
+
+  --color-fg: #e8eaef;
+  --color-fg-dim: #b4b9c3;
+  --color-muted: #7c838f;
+  --color-faint: #535a66;
+
+  --color-up: #1fbf80;
+  --color-up-dim: rgba(31, 191, 128, 0.14);
+  --color-down: #ef4560;
+  --color-down-dim: rgba(239, 69, 96, 0.14);
+  --color-accent: #6d7cff;
+  --color-accent-dim: rgba(109, 124, 255, 0.16);
+  --color-warn: #e8b04a;
+
+  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+
+  --animate-flash-up: flash-up 0.6s ease-out;
+  --animate-flash-down: flash-down 0.6s ease-out;
+
+  @keyframes flash-up {
+    from { background-color: rgba(31, 191, 128, 0.22); }
+    to { background-color: transparent; }
+  }
+  @keyframes flash-down {
+    from { background-color: rgba(239, 69, 96, 0.22); }
+    to { background-color: transparent; }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-canvas);
+  }
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+  * {
+    border-color: var(--color-line);
+  }
+  ::selection {
+    background: var(--color-accent-dim);
+  }
+  :focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  /* Thin, quiet scrollbars inside panels */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+}
+
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
