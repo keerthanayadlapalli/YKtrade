@@ -28,6 +28,7 @@ model User {
   locked       Float    @default(0)
   orders       Order[]
   positions Position[]
+  liquidations  Liquidation[]
   emailVerifications EmailVerification[]
   oauthAccounts      OAuthAccount[]
 }
@@ -38,7 +39,8 @@ model Market {
   orders      Order[]
   trades      Trade[]
   positions Position[]
-    maintenanceRate Float   @default(0.005)
+  liquidations    Liquidation[]
+  maintenanceRate Float   @default(0.005)
 }
 model Position {
   id           String    @id @default(uuid())
@@ -114,4 +116,18 @@ model OAuthAccount {
   user User @relation(fields: [userId], references: [id])
 
   @@unique([provider, providerUserId])
+}
+model Liquidation {
+  id           String    @id @default(uuid())
+  userId       String
+  marketSymbol String
+  side         OrderSide
+  qty          Float
+  entryPrice   Float
+  markPrice    Float
+  margin       Float
+  returned     Float
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id])
+  market       Market    @relation(fields: [marketSymbol], references: [symbol])
 }
