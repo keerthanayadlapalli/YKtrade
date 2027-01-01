@@ -2,9 +2,7 @@ const prices = new Map<string, { price: number; at: number }>();
 
 export function getPrice(symbol: string): number | undefined {
   const entry = prices.get(symbol);
-
   if (!entry || Date.now() - entry.at > 10_000) return undefined;
-
   return entry.price;
 }
 
