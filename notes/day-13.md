@@ -34,7 +34,8 @@
 2. **Check again** → price bounced back → stop
 3. **Left** → `max(margin + PnL, 0)`
 4. **Delete position**
-5. **Money** → balance + left, locked − margin
+5. **Record** → `Liquidation` row (closed at mark, returned = left)
+6. **Money** → balance + left, locked − margin
 
 **Routes**
 | Route | Does |
@@ -46,6 +47,7 @@
 - Check outside queue, close inside → checking is cheap, only closes wait their turn
 - Re-read + re-check inside → user may have closed it, or price moved back
 - `Math.max(..., 0)` → user loses margin at most, never more
+- Record in the same transaction → never a close without a record, or a record without a close
 - `running` flag → slow check skips next tick, no pile-up
 - `try/catch` → one failed check doesn't crash the server
 - `finally` → flag always reset, or loop stops forever
@@ -53,4 +55,4 @@
 - Reverse relations needed → Prisma wants both ends of a link
 - Test trick → raise `maintenanceRate` to 0.2 → every 10× position liquidated
 
-**Problem left:** `Liquidation` table exists, but `liquidate` doesn't write to it yet → liquidated positions just disappear
+**Problem left:** the website asks the server every 1–2 s (polling) → slow and wasteful, and a liquidation only shows up on the next ask (WebSockets fix this)

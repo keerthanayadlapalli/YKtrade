@@ -16,6 +16,18 @@ async function liquidate(positionId: string, rate: number) {
     const left = Math.max(p.margin + loss, 0);
 
     await tx.position.delete({ where: { id: p.id } });
+    await tx.liquidation.create({
+      data: {
+        userId: p.userId,
+        marketSymbol: p.marketSymbol,
+        side: p.side,
+        qty: p.qty,
+        entryPrice: p.entryPrice,
+        markPrice: mark,
+        margin: p.margin,
+        returned: left,
+      },
+    });
     await tx.user.update({
       where: { id: p.userId },
       data: { balance: { increment: left }, locked: { decrement: p.margin } },
